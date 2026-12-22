@@ -46,6 +46,14 @@ def log_run(conn, table_name: str, passed: int, rejected: pd.DataFrame, added: i
         )
 
 
+# Bump this when the transform or schema changes: unchanged files are then loaded once more.
+PIPELINE_VERSION = 2
+
+
+def fingerprint(path: Path) -> str:
+    return f"{file_hash(path)}:v{PIPELINE_VERSION}"
+
+
 def file_hash(path: Path) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -57,7 +65,7 @@ def file_hash(path: Path) -> str:
 def unseen_files(conn, files: dict[str, Path]) -> dict[str, Path]:
     """Files whose exact content has not been loaded before."""
     seen = set(conn.scalars(text("SELECT sha256 FROM source_file_log")))
-    return {name: path for name, path in files.items() if file_hash(path) not in seen}
+    return {name: path for name, path in files.items() if fingerprint(path) not in seen}
 
 
 def record_files(conn, files: dict[str, Path]):
@@ -65,5 +73,5 @@ def record_files(conn, files: dict[str, Path]):
         conn.execute(
             text("INSERT INTO source_file_log (sha256, file_name) VALUES (:h, :n) "
                  "ON CONFLICT DO NOTHING"),
-            {"h": file_hash(path), "n": path.name},
+            {"h": fingerprint(path), "n": path.name},
         )

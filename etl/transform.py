@@ -92,11 +92,13 @@ def build_products(cpi: pd.DataFrame, urban: pd.DataFrame, provinces: pd.DataFra
         "name": cpi["Product name"].str.strip(),
         "category": cpi["GroupDescription"].str.strip(),
         "weight": pd.to_numeric(cpi["Weight"], errors="coerce"),
+        "division": cpi["DivisionDescription"].str.strip(),
     })
     # products that only appear in the price files
     extra = pd.concat([urban, provinces])
     extra = pd.DataFrame({"product_code": clean_code(extra["H03"]),
-                          "name": extra["H04"].str.strip(), "category": None, "weight": None})
+                          "name": extra["H04"].str.strip(), "category": None, "weight": None,
+                          "division": None})
     return pd.concat([main, extra]).drop_duplicates("product_code")
 
 

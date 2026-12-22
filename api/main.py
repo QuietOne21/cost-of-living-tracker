@@ -99,6 +99,53 @@ def cpi_series(conn, code, start, end):
         ORDER BY c.month""", **params)
 
 
+def category_inflation(conn, divisions, start, end, min_coverage):
+    """Approximate inflation per COICOP division (plus all items).
+
+    Index = weighted average of the product indices (Dec 2024 expenditure weights).
+    A month is only reported when the products that have data cover at least
+    `min_coverage` % of the division's weight, so the basket does not shrink silently.
+    """
+    params = {"minc": min_coverage}
+    where = month_filter("a.month", start, end, params)
+    if divisions:
+        where += " AND a.division_code = ANY(:codes)"
+        params["codes"] = divisions
+    return rows(conn, f"""
+        WITH base AS (
+            SELECT left(p.product_code, 2) AS division_code, p.division, c.month,
+                   p.weight, c.index_value
+            FROM fact_cpi_index c JOIN dim_product p USING (product_code)
+            WHERE p.weight > 0),
+        grouped AS (
+            SELECT division_code, division, month,
+                   sum(weight * index_value) AS wsum, sum(weight) AS present
+            FROM base GROUP BY division_code, division, month
+            UNION ALL
+            SELECT 'ALL', 'All items (approximate)', month,
+                   sum(weight * index_value), sum(weight)
+            FROM base GROUP BY month),
+        totals AS (
+            SELECT left(product_code, 2) AS division_code, sum(weight) AS total
+            FROM dim_product WHERE weight > 0 GROUP BY 1
+            UNION ALL SELECT 'ALL', sum(weight) FROM dim_product WHERE weight > 0),
+        idx AS (
+            SELECT g.division_code, g.division, g.month, g.wsum / g.present AS value,
+                   100 * g.present / t.total AS coverage, t.total
+            FROM grouped g JOIN totals t USING (division_code)
+            WHERE 100 * g.present / t.total >= :minc)
+        SELECT a.month, a.division_code, a.division,
+               round(a.value, 2) AS index_value,
+               round((a.value / o.value - 1) * 100, 2) AS yoy_percent,
+               round(a.coverage, 1) AS coverage_percent,
+               round(a.total, 1) AS weight_percent
+        FROM idx a
+        LEFT JOIN idx o ON o.division_code = a.division_code
+                       AND o.month = (a.month - interval '12 months')::date
+        WHERE true {where}
+        ORDER BY a.division_code, a.month""", **params)
+
+
 def fuel_series(conn, start, end):
     params = {}
     where = month_filter("month", start, end, params)
@@ -196,6 +243,20 @@ def cpi(product_code: str = ProductCode, start: date | None = Start, end: date |
     return cpi_series(conn, product_code, start, end)
 
 
+@app.get("/categories/inflation", tags=["data"])
+def categories_inflation(division: list[str] | None = Query(None, description="Division codes 01-13, or ALL. Repeat to ask for several. Omit for all."),
+                         start: date | None = Start, end: date | None = End,
+                         min_coverage: float = Query(70, ge=0, le=100, description="Minimum % of the division's weight that must have data"),
+                         conn=Depends(get_conn)):
+    """Approximate CPI index and year-on-year inflation by category (COICOP division).
+
+    This is calculated here from the product indices. It is not an official Stats SA figure.
+    Before Dec 2024 only part of the basket has history (about 72% in 2008, 88% by 2022), so
+    those months cover fewer products: check `coverage_percent`. From Dec 2024 it is 100%.
+    """
+    return category_inflation(conn, division, start, end, min_coverage)
+
+
 @app.get("/fuel", tags=["data"])
 def fuel(start: date | None = Start, end: date | None = End, conn=Depends(get_conn)):
     """Petrol (95, inland) pump price in rand and its main components."""
@@ -230,3 +291,12 @@ def export_fuel(start: date | None = Start, end: date | None = End, conn=Depends
 @app.get("/export/exchange-rate.csv", tags=["export"])
 def export_exchange(start: date | None = Start, end: date | None = End, conn=Depends(get_conn)):
     return csv_response(exchange_series(conn, start, end), "exchange_rate.csv")
+
+
+@app.get("/export/category-inflation.csv", tags=["export"])
+def export_category_inflation(division: list[str] | None = Query(None),
+                              start: date | None = Start, end: date | None = End,
+                              min_coverage: float = Query(70, ge=0, le=100),
+                              conn=Depends(get_conn)):
+    return csv_response(category_inflation(conn, division, start, end, min_coverage),
+                        "category_inflation.csv")

@@ -2,8 +2,12 @@ CREATE TABLE IF NOT EXISTS dim_product (
     product_code TEXT PRIMARY KEY,
     name         TEXT NOT NULL,
     category     TEXT,
-    weight       NUMERIC
+    weight       NUMERIC,
+    division     TEXT
 );
+
+-- databases created before Phase 9 need the new column
+ALTER TABLE dim_product ADD COLUMN IF NOT EXISTS division TEXT;
 
 -- province_code 0 means "all urban areas" (the national average)
 CREATE TABLE IF NOT EXISTS dim_province (

@@ -74,3 +74,24 @@ def test_summary():
     s = client.get("/summary").json()
     assert s["total_records"] > 200000
     assert s["latest_month"]["fact_fuel_price"] >= "2026-12-01"
+
+
+def test_category_inflation_latest_month():
+    rows = client.get("/categories/inflation",
+                      params={"from": "2026-11-01", "to": "2026-11-01"}).json()
+    assert len(rows) == 14  # 13 divisions + all items
+    assert all(r["coverage_percent"] == 100 for r in rows)
+    all_items = next(r for r in rows if r["division_code"] == "ALL")
+    assert abs(all_items["yoy_percent"] - 5.4) < 0.2  # Stats SA headline CPI, Nov 2026: 5.4%
+
+
+def test_category_filter_by_division_code():
+    rows = client.get("/categories/inflation",
+                      params={"division": ["07", "ALL"], "from": "2026-11-01"}).json()
+    assert sorted(r["division_code"] for r in rows) == ["07", "ALL"]
+
+
+def test_category_min_coverage_hides_incomplete_months():
+    rows = client.get("/categories/inflation",
+                      params={"division": "ALL", "min_coverage": 100}).json()
+    assert rows and all(r["coverage_percent"] == 100 for r in rows)
