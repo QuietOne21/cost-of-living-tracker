@@ -1,4 +1,7 @@
 """Phase 5: upsert into PostgreSQL, so running twice never creates duplicates."""
+import hashlib
+from pathlib import Path
+
 import pandas as pd
 from sqlalchemy import MetaData, Table, func, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -40,4 +43,27 @@ def log_run(conn, table_name: str, passed: int, rejected: pd.DataFrame, added: i
         conn.execute(
             text("INSERT INTO rejected_rows (table_name, reason, row_data) VALUES (:t, :r, :d)"),
             {"t": table_name, "r": reason, "d": str(record)},
+        )
+
+
+def file_hash(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def unseen_files(conn, files: dict[str, Path]) -> dict[str, Path]:
+    """Files whose exact content has not been loaded before."""
+    seen = set(conn.scalars(text("SELECT sha256 FROM source_file_log")))
+    return {name: path for name, path in files.items() if file_hash(path) not in seen}
+
+
+def record_files(conn, files: dict[str, Path]):
+    for path in files.values():
+        conn.execute(
+            text("INSERT INTO source_file_log (sha256, file_name) VALUES (:h, :n) "
+                 "ON CONFLICT DO NOTHING"),
+            {"h": file_hash(path), "n": path.name},
         )

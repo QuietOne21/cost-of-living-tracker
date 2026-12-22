@@ -4,3 +4,6 @@ SQLAlchemy
 psycopg[binary]
 python-dotenv
 pytest
+fastapi
+uvicorn
+httpx

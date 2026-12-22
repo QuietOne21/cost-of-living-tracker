@@ -67,3 +67,10 @@ CREATE TABLE IF NOT EXISTS data_quality_log (
     status     TEXT NOT NULL CHECK (status IN ('PASS', 'WARN', 'FAIL')),
     detail     TEXT NOT NULL
 );
+
+-- remembers which raw files were already loaded, so a scheduled run can skip when nothing is new
+CREATE TABLE IF NOT EXISTS source_file_log (
+    sha256    TEXT PRIMARY KEY,
+    file_name TEXT NOT NULL,
+    loaded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
