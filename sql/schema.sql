@@ -58,3 +58,12 @@ CREATE TABLE IF NOT EXISTS rejected_rows (
     reason     TEXT NOT NULL,
     row_data   TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS data_quality_log (
+    id         SERIAL PRIMARY KEY,
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    table_name TEXT NOT NULL,
+    check_name TEXT NOT NULL,
+    status     TEXT NOT NULL CHECK (status IN ('PASS', 'WARN', 'FAIL')),
+    detail     TEXT NOT NULL
+);
