@@ -9,11 +9,13 @@ WHITE_RICE = "01111201"
 
 @pytest.fixture(autouse=True, scope="module")
 def need_data():
+    """These tests read the real data, so they are skipped on an empty database (for example in CI)."""
     try:
-        r = client.get("/health")
+        healthy = client.get("/health").status_code == 200
+        empty = client.get("/fuel").json() == []
     except Exception:
-        pytest.skip("database not available")
-    if r.status_code != 200 or client.get("/fuel").json() == []:
+        pytest.skip("database not available or tables not created")
+    if not healthy or empty:
         pytest.skip("database is empty: run python -m etl.run first")
 
 
